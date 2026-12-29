@@ -1,11 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">XHLN Host Server</string>
+    <string name="app_name">XHLN Host</string>
+    <string name="xhln_title">XHLN</string>
+    <string name="xhln_full_name">XML Hybrid Layout Native Previewer</string>
     <string name="status_running">Running</string>
     <string name="status_stopped">Stopped</string>
+    <string name="status_ready_hint">Ready for live native rendering</string>
+    <string name="status_stopped_hint">Tap below to start local server</string>
     <string name="btn_start">Start Server</string>
     <string name="btn_stop">Stop Server</string>
     <string name="btn_copy_token">Copy Token</string>
     <string name="btn_regenerate_token">New Token</string>
+    <string name="btn_got_it">Got it</string>
+    <string name="label_port">Server Port</string>
+    <string name="label_pairing_token">Pairing Token</string>
+    <string name="label_info_cd">About XHLN &amp; supported features</string>
+    <string name="privacy_short">Privacy: Localhost only · Takes no data or file permissions</string>
+    <string name="privacy_detail">XHLN Host does not collect, store, or upload any personal data. It requests zero storage, camera, microphone, contacts, or location permissions. Rendering happens 100% locally on 127.0.0.1 loopback on your phone (note: Android requires the INTERNET permission only to open the localhost socket inside your device).</string>
     <string name="notif_channel_name">XHLN Local Server</string>
 </resources>

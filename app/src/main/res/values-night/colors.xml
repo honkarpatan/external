@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_bg">#FFFFFF</color>
+
+    <!-- Material 3 Android Mint/Emerald Expressive Palette (Dark) -->
+    <color name="md_surface">#0C1411</color>
+    <color name="md_surface_container">#15221D</color>
+    <color name="md_surface_card">#1A2A24</color>
+    <color name="md_outline">#2E473D</color>
+
+    <color name="md_primary">#2EE09B</color>
+    <color name="md_on_primary">#003824</color>
+    <color name="md_primary_container">#0F4030</color>
+    <color name="md_on_primary_container">#9FF7D0</color>
+
+    <color name="md_secondary_container">#213830</color>
+    <color name="md_on_secondary_container">#CCE9DC</color>
+
+    <color name="md_text_primary">#ECF8F3</color>
+    <color name="md_text_secondary">#99B5AA</color>
+
+    <color name="amoeba_running_fill">#113D2E</color>
+    <color name="amoeba_running_ring">#E6F23B</color>
+    <color name="amoeba_stopped_fill">#311C1E</color>
+    <color name="amoeba_stopped_ring">#F28B82</color>
+
+    <color name="status_green">#2EE09B</color>
+    <color name="status_red">#F28B82</color>
+
+    <color name="privacy_bg">#123023</color>
+    <color name="privacy_fg">#7AE6B0</color>
+
+    <!-- Legacy aliases kept for compatibility -->
+    <color name="bg_dark">@color/md_surface</color>
+    <color name="card_dark">@color/md_surface_card</color>
+    <color name="text_primary">@color/md_text_primary</color>
+    <color name="text_secondary">@color/md_text_secondary</color>
+    <color name="accent_blue">@color/md_primary</color>
+</resources>
