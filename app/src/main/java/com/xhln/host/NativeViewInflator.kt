@@ -318,7 +318,17 @@ class NativeViewInflator(
             }
         }
 
+        if (view is ScrollView && attrs.has("fillViewport")) {
+            view.isFillViewport = attrs.optString("fillViewport") == "true"
+        }
+        if (view is NestedScrollView && attrs.has("fillViewport")) {
+            view.isFillViewport = attrs.optString("fillViewport") == "true"
+        }
+
         if (view is TextView) {
+            if (attrs.has("includeFontPadding")) {
+                view.includeFontPadding = attrs.optString("includeFontPadding") != "false"
+            }
             if (attrs.has("text")) view.text = attrs.optString("text", "")
             if (attrs.has("hint")) view.hint = attrs.optString("hint", "")
 

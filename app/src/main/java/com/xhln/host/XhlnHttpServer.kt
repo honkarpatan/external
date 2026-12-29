@@ -1,11 +1,16 @@
 package com.xhln.host
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.ContextThemeWrapper
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ScrollView
+import androidx.core.widget.NestedScrollView
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,7 +36,6 @@ class XhlnHttpServer(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val drawableFactory = DrawableFactory(context)
-    private val inflator = NativeViewInflator(context, drawableFactory)
     @Volatile private var totalRenders: Long = 0
 
     override fun serve(session: IHTTPSession): Response {
@@ -106,37 +110,69 @@ class XhlnHttpServer(
 
         val revision = req.optInt("revision", 0)
         val viewport = req.optJSONObject("viewport") ?: JSONObject()
-        val widthDp = viewport.optDouble("widthDp", 360.0).toFloat().coerceAtLeast(1f)
-        val heightDp = viewport.optDouble("heightDp", 800.0).toFloat().coerceAtLeast(1f)
-        val density = viewport.optDouble("density", context.resources.displayMetrics.density.toDouble())
-            .toFloat().coerceAtLeast(0.5f)
-        val fontScale = viewport.optDouble("fontScale", context.resources.configuration.fontScale.toDouble())
-            .toFloat().coerceAtLeast(0.5f)
+        val widthDp = viewport.optDouble("widthDp", 380.0).toFloat().coerceAtLeast(1f)
+        val heightDp = viewport.optDouble("heightDp", 720.0).toFloat().coerceAtLeast(1f)
+        val density = viewport.optDouble("density", 2.0)
+            .toFloat().coerceIn(0.75f, 4.0f)
+        val fontScale = viewport.optDouble("fontScale", 1.0)
+            .toFloat().coerceIn(0.5f, 3.0f)
+        val nightMode = viewport.optBoolean("nightMode", false)
         val bitmapFormat = req.optString("bitmapFormat", "png")
         val drawablesMap = req.optJSONObject("drawables")
 
         val widthPx = (widthDp * density).roundToInt().coerceAtLeast(1)
         val heightPx = (heightDp * density).roundToInt().coerceAtLeast(1)
+        val maxScrollPx = (4800f * density).roundToInt().coerceAtMost(8192)
 
         var nodesJson = JSONArray()
         var diagnostics = emptyList<JSONObject>()
         var bitmap: Bitmap? = null
         var uiError: Throwable? = null
+        var contentHeightPx = heightPx
         val latch = CountDownLatch(1)
 
         // Inflate, measure, layout, extract geometry, and snapshot Bitmap strictly on Android UI thread
         mainHandler.post {
             try {
-                val result = inflator.inflate(rootJson, drawablesMap, density, fontScale)
+                // Build a virtual Configuration context so dp/sp defaults match the plugin's virtual screen size (NOT host phone density!)
+                val virtualConfig = Configuration(context.resources.configuration).apply {
+                    densityDpi = (density * 160f).roundToInt().coerceAtLeast(120)
+                    this.fontScale = fontScale
+                    screenWidthDp = widthDp.roundToInt().coerceAtLeast(1)
+                    screenHeightDp = heightDp.roundToInt().coerceAtLeast(1)
+                    smallestScreenWidthDp = minOf(screenWidthDp, screenHeightDp)
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        if (nightMode) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                }
+                val configCtx = context.createConfigurationContext(virtualConfig)
+                val themeRes = if (nightMode) R.style.Theme_XhlnHost_Dark else R.style.Theme_XhlnHost_Light
+                val themedCtx = ContextThemeWrapper(configCtx, themeRes)
+                val reqInflator = NativeViewInflator(themedCtx, drawableFactory)
+
+                val result = reqInflator.inflate(rootJson, drawablesMap, density, fontScale)
                 val rootView = result.rootView
                 val wSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY)
                 val hSpec = View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY)
                 rootView.measure(wSpec, hSpec)
                 rootView.layout(0, 0, widthPx, heightPx)
+
+                // If root is ScrollView / NestedScrollView with taller content, re-layout to full content height so editor scrolling works natively
+                if ((rootView is ScrollView || rootView is NestedScrollView) && rootView is ViewGroup && rootView.childCount > 0) {
+                    val child = rootView.getChildAt(0)
+                    val desiredH = (child.measuredHeight + rootView.paddingTop + rootView.paddingBottom)
+                        .coerceIn(heightPx, maxScrollPx)
+                    if (desiredH > heightPx) {
+                        contentHeightPx = desiredH
+                        val fullHSpec = View.MeasureSpec.makeMeasureSpec(desiredH, View.MeasureSpec.EXACTLY)
+                        rootView.measure(wSpec, fullHSpec)
+                        rootView.layout(0, 0, widthPx, desiredH)
+                    }
+                }
+
                 nodesJson = GeometryExtractor.extract(rootView, result.nodeMetaMap, density)
                 diagnostics = result.diagnostics
                 if (includeBitmap) {
-                    bitmap = BitmapRenderer.drawToBitmap(rootView, widthPx, heightPx)
+                    bitmap = BitmapRenderer.drawToBitmap(rootView, widthPx, contentHeightPx)
                 }
             } catch (t: Throwable) {
                 uiError = t
@@ -176,6 +212,7 @@ class XhlnHttpServer(
         val responseObj = JSONObject().apply {
             put("revision", revision)
             put("renderTimeMs", elapsedMs)
+            put("contentHeightDp", kotlin.math.round((contentHeightPx / density) * 100.0) / 100.0)
             put("viewport", JSONObject().apply {
                 put("widthDp", widthDp.toDouble())
                 put("heightDp", heightDp.toDouble())

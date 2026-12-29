@@ -5,4 +5,19 @@
         <item name="android:statusBarColor">@color/bg_dark</item>
         <item name="colorPrimary">@color/accent_blue</item>
     </style>
+
+    <!-- Virtual layout inflation themes so MaterialButton, MaterialCardView, TextInputEditText, etc. render natively -->
+    <style name="Theme.XhlnHost.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#6750A4</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#1C1B1F</item>
+    </style>
+
+    <style name="Theme.XhlnHost.Dark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#D0BCFF</item>
+        <item name="colorOnPrimary">#381E72</item>
+        <item name="colorSurface">#1C1B1F</item>
+        <item name="colorOnSurface">#E6E1E5</item>
+    </style>
 </resources>
