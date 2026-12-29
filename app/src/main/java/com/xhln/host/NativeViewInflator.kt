@@ -489,19 +489,19 @@ class NativeViewInflator(
                 val rowSpan = attrs.optString("layout_rowSpan", "1").toIntOrNull() ?: 1
                 val colStart = attrs.optString("layout_column", "").toIntOrNull() ?: GridLayout.UNDEFINED
                 val rowStart = attrs.optString("layout_row", "").toIntOrNull() ?: GridLayout.UNDEFINED
-                val g = attrs.optString("layout_gravity", "")
-                val align = if (g.isNotBlank()) GridLayout.spec(rowStart, rowSpan, parseGravity(g)) else null
                 if (colSpecWeight != null) {
-                    glp.columnSpec = GridLayout.spec(colStart, colSpan, colSpecWeight)
+                    glp.columnSpec = GridLayout.spec(colStart, colSpan, GridLayout.FILL, colSpecWeight)
                 } else if (colStart != GridLayout.UNDEFINED || colSpan > 1) {
                     glp.columnSpec = GridLayout.spec(colStart, colSpan)
                 }
                 if (rowSpecWeight != null) {
-                    glp.rowSpec = GridLayout.spec(rowStart, rowSpan, rowSpecWeight)
-                } else if (align != null) {
-                    glp.rowSpec = align
+                    glp.rowSpec = GridLayout.spec(rowStart, rowSpan, GridLayout.FILL, rowSpecWeight)
                 } else if (rowStart != GridLayout.UNDEFINED || rowSpan > 1) {
                     glp.rowSpec = GridLayout.spec(rowStart, rowSpan)
+                }
+                val g = attrs.optString("layout_gravity", "")
+                if (g.isNotBlank()) {
+                    glp.setGravity(parseGravity(g))
                 }
             }
             else -> ViewGroup.MarginLayoutParams(w, h)
