@@ -59,7 +59,7 @@ class ServerService : Service() {
                     lastError = err
                 }
             )
-            s.start()
+            s.start(15000, false)
             server = s
             activePort = port
             isRunning = true

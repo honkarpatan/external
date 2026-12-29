@@ -45,7 +45,7 @@ class XhlnHttpServer(
 
     override fun serve(session: IHTTPSession): Response {
         if (session.method == Method.OPTIONS) {
-            return addCors(newFixedLengthResponse(Response.Status.NO_CONTENT, "text/plain", ""))
+            return addCors(newFixedLengthResponse(Response.Status.OK, "text/plain", ""))
         }
 
         val uri = session.uri ?: "/"
@@ -335,6 +335,9 @@ class XhlnHttpServer(
         response.addHeader("Access-Control-Allow-Origin", "*")
         response.addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         response.addHeader("Access-Control-Allow-Headers", "Content-Type, X-XHLN-Token, X-XHLN-Protocol")
+        response.addHeader("Access-Control-Allow-Private-Network", "true")
+        response.addHeader("Access-Control-Max-Age", "86400")
+        response.addHeader("Connection", "close")
         return response
     }
 }
