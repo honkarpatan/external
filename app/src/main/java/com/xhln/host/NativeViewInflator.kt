@@ -27,8 +27,11 @@ import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
 import androidx.cardview.widget.CardView
+import androidx.constraintlayout.helper.widget.Flow
+import androidx.constraintlayout.helper.widget.Layer
 import androidx.constraintlayout.widget.Barrier
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.constraintlayout.widget.Group
 import androidx.constraintlayout.widget.Guideline
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.widget.NestedScrollView
@@ -156,6 +159,61 @@ class NativeViewInflator(
                 }
             }
 
+            if (view is Group || view is Layer) {
+                val rawRefs = (constraints?.optString("constraint_referenced_ids", "").orEmpty())
+                    .ifBlank { attrs.optString("constraint_referenced_ids", "") }
+                if (rawRefs.isNotBlank()) {
+                    val refs = rawRefs.split(',').map { it.trim() }.mapNotNull { idMap[it] }.toIntArray()
+                    if (view is Group) view.referencedIds = refs
+                    if (view is Layer) view.referencedIds = refs
+                }
+            }
+
+            if (view is Flow) {
+                fun flowAttr(key: String): String {
+                    return constraints?.optString(key, "").orEmpty().ifBlank { attrs.optString(key, "") }
+                }
+                val rawRefs = flowAttr("constraint_referenced_ids")
+                if (rawRefs.isNotBlank()) {
+                    view.referencedIds = rawRefs.split(',').map { it.trim() }.mapNotNull { idMap[it] }.toIntArray()
+                }
+                val orient = flowAttr("orientation").lowercase()
+                view.setOrientation(if (orient == "vertical") Flow.VERTICAL else Flow.HORIZONTAL)
+
+                val wrapMode = flowAttr("flow_wrapMode").lowercase()
+                view.setWrapMode(
+                    when (wrapMode) {
+                        "aligned" -> Flow.WRAP_ALIGNED
+                        "chain" -> Flow.WRAP_CHAIN
+                        else -> Flow.WRAP_NONE
+                    }
+                )
+
+                val hGap = flowAttr("flow_horizontalGap")
+                if (hGap.isNotBlank()) {
+                    view.setHorizontalGap(DrawableFactory.parseDimenPx(hGap, density, fontScale).roundToInt())
+                }
+                val vGap = flowAttr("flow_verticalGap")
+                if (vGap.isNotBlank()) {
+                    view.setVerticalGap(DrawableFactory.parseDimenPx(vGap, density, fontScale).roundToInt())
+                }
+                flowAttr("flow_maxElementsWrap").toIntOrNull()?.let { if (it > 0) view.setMaxElementsWrap(it) }
+
+                fun parseFlowStyle(raw: String): Int = when (raw.lowercase()) {
+                    "spread_inside" -> Flow.CHAIN_SPREAD_INSIDE
+                    "packed" -> Flow.CHAIN_PACKED
+                    else -> Flow.CHAIN_SPREAD
+                }
+                flowAttr("flow_horizontalStyle").takeIf { it.isNotBlank() }?.let {
+                    view.setHorizontalStyle(parseFlowStyle(it))
+                }
+                flowAttr("flow_verticalStyle").takeIf { it.isNotBlank() }?.let {
+                    view.setVerticalStyle(parseFlowStyle(it))
+                }
+                flowAttr("flow_horizontalBias").toFloatOrNull()?.let { view.setHorizontalBias(it) }
+                flowAttr("flow_verticalBias").toFloatOrNull()?.let { view.setVerticalBias(it) }
+            }
+
             if (view is Guideline && constraints != null) {
                 val lp = view.layoutParams as? ConstraintLayout.LayoutParams
                 if (lp != null) {
@@ -235,6 +293,9 @@ class NativeViewInflator(
             "Space" -> Space(context)
             "Guideline" -> Guideline(context)
             "Barrier" -> Barrier(context)
+            "Group" -> Group(context)
+            "Layer" -> Layer(context)
+            "Flow" -> Flow(context)
             "View" -> View(context)
             else -> {
                 diagnostics.add(JSONObject().apply {
@@ -317,7 +378,7 @@ class NativeViewInflator(
         density: Float,
         fontScale: Float
     ) {
-        if (view is LinearLayout) {
+        if (view is LinearLayout && view !is AppBarLayout && view !is TextInputLayout) {
             view.orientation = if (attrs.optString("orientation", "horizontal") == "vertical") {
                 LinearLayout.VERTICAL
             } else {
@@ -547,6 +608,24 @@ class NativeViewInflator(
             is ConstraintLayout -> ConstraintLayout.LayoutParams(w, h).also { cp ->
                 if (constraints != null) applyConstraintParams(cp, constraints, attrs, idMap, density, fontScale)
             }
+            is AppBarLayout -> AppBarLayout.LayoutParams(w, h).also { alp ->
+                val flagsRaw = attrs.optString("layout_scrollFlags", "")
+                if (flagsRaw.isNotBlank()) {
+                    var flags = 0
+                    for (part in flagsRaw.split('|')) {
+                        flags = flags or when (part.trim()) {
+                            "scroll" -> AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL
+                            "exitUntilCollapsed" -> AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
+                            "enterAlways" -> AppBarLayout.LayoutParams.SCROLL_FLAG_ENTER_ALWAYS
+                            "enterAlwaysCollapsed" -> AppBarLayout.LayoutParams.SCROLL_FLAG_ENTER_ALWAYS_COLLAPSED
+                            "snap" -> AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP
+                            "snapMargins" -> AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP_MARGINS
+                            else -> 0
+                        }
+                    }
+                    alp.scrollFlags = flags
+                }
+            }
             is LinearLayout -> LinearLayout.LayoutParams(w, h).also { llp ->
                 attrs.optString("layout_weight", "").toFloatOrNull()?.let { llp.weight = it }
                 attrs.optString("layout_gravity", "").takeIf { it.isNotBlank() }?.let {
@@ -568,24 +647,6 @@ class NativeViewInflator(
                 val behaviorRaw = attrs.optString("layout_behavior", "").lowercase()
                 if (behaviorRaw.contains("appbar_scrolling_view_behavior") || behaviorRaw.contains("scrollingviewbehavior")) {
                     clp.behavior = AppBarLayout.ScrollingViewBehavior()
-                }
-            }
-            is AppBarLayout -> AppBarLayout.LayoutParams(w, h).also { alp ->
-                val flagsRaw = attrs.optString("layout_scrollFlags", "")
-                if (flagsRaw.isNotBlank()) {
-                    var flags = 0
-                    for (part in flagsRaw.split('|')) {
-                        flags = flags or when (part.trim()) {
-                            "scroll" -> AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL
-                            "exitUntilCollapsed" -> AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
-                            "enterAlways" -> AppBarLayout.LayoutParams.SCROLL_FLAG_ENTER_ALWAYS
-                            "enterAlwaysCollapsed" -> AppBarLayout.LayoutParams.SCROLL_FLAG_ENTER_ALWAYS_COLLAPSED
-                            "snap" -> AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP
-                            "snapMargins" -> AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP_MARGINS
-                            else -> 0
-                        }
-                    }
-                    alp.scrollFlags = flags
                 }
             }
             is CollapsingToolbarLayout -> CollapsingToolbarLayout.LayoutParams(w, h).also { ctlp ->
@@ -792,11 +853,13 @@ class NativeViewInflator(
     }
 
     private fun parseSizeParam(raw: String, density: Float, fontScale: Float): Int {
-        return when (raw.trim()) {
-            "match_parent", "fill_parent" -> ViewGroup.LayoutParams.MATCH_PARENT
-            "wrap_content", "" -> ViewGroup.LayoutParams.WRAP_CONTENT
-            "0dp" -> 0
-            else -> DrawableFactory.parseDimenPx(raw, density, fontScale).roundToInt()
+        val t = raw.trim()
+        return when {
+            t == "match_parent" || t == "fill_parent" -> ViewGroup.LayoutParams.MATCH_PARENT
+            t == "wrap_content" || t.isEmpty() -> ViewGroup.LayoutParams.WRAP_CONTENT
+            t == "0dp" -> 0
+            t.contains("actionBarSize", ignoreCase = true) -> (56f * density).roundToInt()
+            else -> DrawableFactory.parseDimenPx(t, density, fontScale).roundToInt()
         }
     }
 
