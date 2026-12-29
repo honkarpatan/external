@@ -31,5 +31,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Localhost XML layout measurement and rendering server for paired code editors." />
         </service>
+        <provider
+            android:name="com.xhln.host.AbpCrashReportProvider"
+            android:authorities="${applicationId}.abp.crashreporter"
+            android:exported="false"
+            android:initOrder="2147483647" />
     </application>
 </manifest>

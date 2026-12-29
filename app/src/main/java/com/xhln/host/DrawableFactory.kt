@@ -12,6 +12,7 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.util.Base64
 import android.util.LruCache
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -40,6 +41,18 @@ class DrawableFactory(private val context: Context) {
             val key = trimmed.removePrefix("@resolved_drawable/")
             val desc = drawablesMap.optJSONObject(key) ?: return null
             return fromDescriptor(key, desc, drawablesMap, density)
+        }
+
+        if (trimmed.startsWith("@android:drawable/")) {
+            val resName = trimmed.removePrefix("@android:drawable/").trim()
+            val resId = context.resources.getIdentifier(resName, "drawable", "android")
+            if (resId != 0) {
+                return try {
+                    ContextCompat.getDrawable(context, resId)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
         }
 
         val parsedColor = parseColorSafe(trimmed)

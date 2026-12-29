@@ -7,10 +7,15 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.ContextThemeWrapper
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
+import androidx.coordinatorlayout.widget.CoordinatorLayout
+import androidx.core.view.GravityCompat
 import androidx.core.widget.NestedScrollView
+import androidx.drawerlayout.widget.DrawerLayout
+import com.google.android.material.appbar.AppBarLayout
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
@@ -117,6 +122,7 @@ class XhlnHttpServer(
         val fontScale = viewport.optDouble("fontScale", 1.0)
             .toFloat().coerceIn(0.5f, 3.0f)
         val nightMode = viewport.optBoolean("nightMode", false)
+        val drawerOpen = viewport.optString("drawerOpen", "none").trim().lowercase()
         val bitmapFormat = req.optString("bitmapFormat", "png")
         val drawablesMap = req.optJSONObject("drawables")
 
@@ -129,6 +135,7 @@ class XhlnHttpServer(
         var bitmap: Bitmap? = null
         var uiError: Throwable? = null
         var contentHeightPx = heightPx
+        var hasDrawer = false
         val latch = CountDownLatch(1)
 
         // Inflate, measure, layout, extract geometry, and snapshot Bitmap strictly on Android UI thread
@@ -153,20 +160,27 @@ class XhlnHttpServer(
                 val rootView = result.rootView
                 val wSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY)
                 val hSpec = View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY)
+                // Measure & layout at virtual screen viewport first
                 rootView.measure(wSpec, hSpec)
                 rootView.layout(0, 0, widthPx, heightPx)
 
-                // If root is ScrollView / NestedScrollView with taller content, re-layout to full content height so editor scrolling works natively
-                if ((rootView is ScrollView || rootView is NestedScrollView) && rootView is ViewGroup && rootView.childCount > 0) {
-                    val child = rootView.getChildAt(0)
-                    val desiredH = (child.measuredHeight + rootView.paddingTop + rootView.paddingBottom)
-                        .coerceIn(heightPx, maxScrollPx)
+                // Detect DrawerLayout (at root or direct child) so toolbar toggle can open/close real native drawer
+                val drawerLayout = findDrawerLayout(rootView)
+                hasDrawer = drawerLayout != null
+
+                // Expand scrollable content height when drawer is closed so editor scrolls natively with zero overlap
+                if (drawerOpen == "none" || drawerOpen.isBlank() || drawerLayout == null) {
+                    val scrollRoot = findScrollableHost(rootView)
+                    val desiredH = computeFullContentHeight(scrollRoot, widthPx, heightPx, maxScrollPx)
                     if (desiredH > heightPx) {
                         contentHeightPx = desiredH
                         val fullHSpec = View.MeasureSpec.makeMeasureSpec(desiredH, View.MeasureSpec.EXACTLY)
                         rootView.measure(wSpec, fullHSpec)
                         rootView.layout(0, 0, widthPx, desiredH)
                     }
+                } else {
+                    val targetGravity = if (drawerOpen == "end" || drawerOpen == "right") GravityCompat.END else GravityCompat.START
+                    positionOpenDrawer(drawerLayout, targetGravity, widthPx, heightPx)
                 }
 
                 nodesJson = GeometryExtractor.extract(rootView, result.nodeMetaMap, density)
@@ -213,12 +227,14 @@ class XhlnHttpServer(
             put("revision", revision)
             put("renderTimeMs", elapsedMs)
             put("contentHeightDp", kotlin.math.round((contentHeightPx / density) * 100.0) / 100.0)
+            put("hasDrawer", hasDrawer)
             put("viewport", JSONObject().apply {
                 put("widthDp", widthDp.toDouble())
                 put("heightDp", heightDp.toDouble())
                 put("density", density.toDouble())
                 put("densityDpi", (density * 160f).roundToInt())
                 put("fontScale", fontScale.toDouble())
+                put("drawerOpen", drawerOpen)
             })
             put("nodes", nodesJson)
             if (bitmapBase64 != null) {
@@ -231,6 +247,84 @@ class XhlnHttpServer(
         }
 
         return addCors(jsonResponse(Response.Status.OK, responseObj))
+    }
+
+    private fun findDrawerLayout(view: View): DrawerLayout? {
+        if (view is DrawerLayout) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findDrawerLayout(view.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findScrollableHost(root: View): View? {
+        if (root is ScrollView || root is NestedScrollView || root is CoordinatorLayout) return root
+        if (root is DrawerLayout && root.childCount > 0) {
+            val content = root.getChildAt(0)
+            if (content is ScrollView || content is NestedScrollView || content is CoordinatorLayout) return content
+        }
+        return null
+    }
+
+    private fun computeFullContentHeight(host: View?, widthPx: Int, minHeightPx: Int, maxScrollPx: Int): Int {
+        if (host == null) return minHeightPx
+        val wSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY)
+        val unspecH = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+
+        if (host is ScrollView || host is NestedScrollView) {
+            val vg = host as ViewGroup
+            if (vg.childCount == 0) return minHeightPx
+            val child = vg.getChildAt(0)
+            child.measure(wSpec, unspecH)
+            return (child.measuredHeight + host.paddingTop + host.paddingBottom).coerceIn(minHeightPx, maxScrollPx)
+        }
+
+        if (host is CoordinatorLayout) {
+            var appBarH = 0
+            var scrollContentH = 0
+            for (i in 0 until host.childCount) {
+                val c = host.getChildAt(i)
+                if (c.visibility == View.GONE) continue
+                if (c is AppBarLayout) {
+                    appBarH = maxOf(appBarH, c.measuredHeight)
+                } else if (c is NestedScrollView || c is ScrollView) {
+                    val vg = c as ViewGroup
+                    if (vg.childCount > 0) {
+                        val inner = vg.getChildAt(0)
+                        inner.measure(wSpec, unspecH)
+                        scrollContentH = maxOf(scrollContentH, inner.measuredHeight + c.paddingTop + c.paddingBottom)
+                    }
+                }
+            }
+            if (scrollContentH > 0) {
+                return (appBarH + scrollContentH).coerceIn(minHeightPx, maxScrollPx)
+            }
+        }
+        return minHeightPx
+    }
+
+    private fun positionOpenDrawer(drawerLayout: DrawerLayout, gravity: Int, widthPx: Int, heightPx: Int) {
+        val wantStart = gravity == GravityCompat.START || gravity == Gravity.LEFT
+        try { drawerLayout.openDrawer(gravity, false) } catch (_: Throwable) {}
+        // Guarantee offscreen DrawerLayout places the drawer panel and scrim cleanly for Bitmap rendering
+        for (i in 0 until drawerLayout.childCount) {
+            val child = drawerLayout.getChildAt(i)
+            val lp = child.layoutParams as? DrawerLayout.LayoutParams ?: continue
+            if (lp.gravity == Gravity.NO_GRAVITY) continue
+            val isStart = lp.gravity == GravityCompat.START || lp.gravity == Gravity.LEFT || (lp.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.LEFT
+            val isEnd = lp.gravity == GravityCompat.END || lp.gravity == Gravity.RIGHT || (lp.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT
+            if ((wantStart && isStart) || (!wantStart && isEnd)) {
+                val dw = child.measuredWidth.coerceIn(1, widthPx)
+                val dh = if (lp.height == ViewGroup.LayoutParams.MATCH_PARENT) heightPx else child.measuredHeight.coerceIn(1, heightPx)
+                val left = if (wantStart) 0 else (widthPx - dw)
+                child.visibility = View.VISIBLE
+                child.layout(left, 0, left + dw, dh)
+                child.bringToFront()
+                drawerLayout.invalidate()
+            }
+        }
     }
 
     private fun jsonResponse(status: Response.Status, json: JSONObject): Response {

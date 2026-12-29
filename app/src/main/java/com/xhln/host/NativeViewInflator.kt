@@ -25,14 +25,28 @@ import android.widget.SeekBar
 import android.widget.Space
 import android.widget.Switch
 import android.widget.TextView
+import androidx.appcompat.widget.Toolbar
 import androidx.cardview.widget.CardView
 import androidx.constraintlayout.widget.Barrier
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.Guideline
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.widget.NestedScrollView
 import androidx.core.widget.TextViewCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.appbar.AppBarLayout
+import com.google.android.material.appbar.CollapsingToolbarLayout
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.chip.Chip
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.navigation.NavigationView
+import com.google.android.material.tabs.TabLayout
+import com.google.android.material.textfield.TextInputLayout
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -179,14 +193,28 @@ class NativeViewInflator(
     ): View {
         return when (shortType) {
             "ConstraintLayout", "MotionLayout" -> ConstraintLayout(context)
-            "LinearLayout" -> LinearLayout(context)
-            "FrameLayout", "CoordinatorLayout", "AppBarLayout", "CollapsingToolbarLayout", "DrawerLayout" -> FrameLayout(context)
+            "LinearLayout", "LinearLayoutCompat" -> LinearLayout(context)
+            "FrameLayout" -> FrameLayout(context)
+            "CoordinatorLayout" -> CoordinatorLayout(context)
+            "AppBarLayout" -> AppBarLayout(context)
+            "CollapsingToolbarLayout" -> CollapsingToolbarLayout(context)
+            "DrawerLayout" -> DrawerLayout(context)
+            "NavigationView" -> NavigationView(context)
+            "BottomNavigationView" -> BottomNavigationView(context)
+            "TabLayout" -> TabLayout(context)
+            "MaterialToolbar" -> MaterialToolbar(context)
+            "Toolbar" -> Toolbar(context)
+            "FloatingActionButton" -> FloatingActionButton(context)
+            "ExtendedFloatingActionButton" -> ExtendedFloatingActionButton(context)
             "RelativeLayout" -> RelativeLayout(context)
             "GridLayout" -> GridLayout(context)
             "ScrollView" -> ScrollView(context)
             "HorizontalScrollView" -> HorizontalScrollView(context)
             "NestedScrollView" -> NestedScrollView(context)
-            "CardView", "MaterialCardView" -> CardView(context)
+            "MaterialCardView" -> MaterialCardView(context)
+            "CardView" -> CardView(context)
+            "TextInputLayout" -> TextInputLayout(context)
+            "Chip" -> Chip(context)
             "RecyclerView" -> RecyclerView(context)
             "TextView", "AppCompatTextView", "MaterialTextView" -> TextView(context)
             "MaterialButton" -> MaterialButton(context)
@@ -315,6 +343,49 @@ class NativeViewInflator(
             parseOptionalPx(attrs, "cardElevation", density, fontScale)?.let { view.cardElevation = it.toFloat() }
             attrs.optString("cardBackgroundColor", "").takeIf { it.isNotBlank() }?.let {
                 DrawableFactory.parseColorSafe(it)?.let { color -> view.setCardBackgroundColor(color) }
+            }
+            if (view is MaterialCardView) {
+                parseOptionalPx(attrs, "strokeWidth", density, fontScale)?.let { view.strokeWidth = it }
+                attrs.optString("strokeColor", "").takeIf { it.isNotBlank() }?.let {
+                    DrawableFactory.parseColorSafe(it)?.let { color -> view.strokeColor = color }
+                }
+            }
+        }
+
+        if (view is CollapsingToolbarLayout) {
+            attrs.optString("title", "").takeIf { it.isNotBlank() }?.let { view.title = it }
+            attrs.optString("contentScrim", "").takeIf { it.isNotBlank() }?.let {
+                drawableFactory.resolve(it, drawablesMap, density)?.let { d -> view.setContentScrim(d) }
+            }
+            attrs.optString("statusBarScrim", "").takeIf { it.isNotBlank() }?.let {
+                drawableFactory.resolve(it, drawablesMap, density)?.let { d -> view.setStatusBarScrim(d) }
+            }
+        }
+
+        if (view is Toolbar) {
+            attrs.optString("title", "").takeIf { it.isNotBlank() }?.let { view.title = it }
+            attrs.optString("subtitle", "").takeIf { it.isNotBlank() }?.let { view.subtitle = it }
+            attrs.optString("titleTextColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setTitleTextColor(c) }
+            }
+            attrs.optString("navigationIcon", "").takeIf { it.isNotBlank() }?.let {
+                drawableFactory.resolve(it, drawablesMap, density)?.let { d -> view.navigationIcon = d }
+            }
+        }
+
+        if (view is FloatingActionButton) {
+            view.useCompatPadding = attrs.optString("useCompatPadding") == "true"
+            val fabSize = attrs.optString("fabSize", "").lowercase()
+            view.size = when (fabSize) {
+                "mini" -> FloatingActionButton.SIZE_MINI
+                "auto" -> FloatingActionButton.SIZE_AUTO
+                else -> FloatingActionButton.SIZE_NORMAL
+            }
+            attrs.optString("tint", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.imageTintList = ColorStateList.valueOf(c) }
+            }
+            attrs.optString("backgroundTint", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.backgroundTintList = ColorStateList.valueOf(c) }
             }
         }
 
@@ -480,6 +551,55 @@ class NativeViewInflator(
                 attrs.optString("layout_weight", "").toFloatOrNull()?.let { llp.weight = it }
                 attrs.optString("layout_gravity", "").takeIf { it.isNotBlank() }?.let {
                     llp.gravity = parseGravity(it)
+                }
+            }
+            is CoordinatorLayout -> CoordinatorLayout.LayoutParams(w, h).also { clp ->
+                attrs.optString("layout_gravity", "").takeIf { it.isNotBlank() }?.let {
+                    clp.gravity = parseGravity(it)
+                }
+                val anchorRaw = attrs.optString("layout_anchor", "").trim()
+                if (anchorRaw.isNotBlank()) {
+                    val cleanId = anchorRaw.removePrefix("@+id/").removePrefix("@id/").trim()
+                    idMap[cleanId]?.let { clp.anchorId = it }
+                }
+                attrs.optString("layout_anchorGravity", "").takeIf { it.isNotBlank() }?.let {
+                    clp.anchorGravity = parseGravity(it)
+                }
+                val behaviorRaw = attrs.optString("layout_behavior", "").lowercase()
+                if (behaviorRaw.contains("appbar_scrolling_view_behavior") || behaviorRaw.contains("scrollingviewbehavior")) {
+                    clp.behavior = AppBarLayout.ScrollingViewBehavior()
+                }
+            }
+            is AppBarLayout -> AppBarLayout.LayoutParams(w, h).also { alp ->
+                val flagsRaw = attrs.optString("layout_scrollFlags", "")
+                if (flagsRaw.isNotBlank()) {
+                    var flags = 0
+                    for (part in flagsRaw.split('|')) {
+                        flags = flags or when (part.trim()) {
+                            "scroll" -> AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL
+                            "exitUntilCollapsed" -> AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
+                            "enterAlways" -> AppBarLayout.LayoutParams.SCROLL_FLAG_ENTER_ALWAYS
+                            "enterAlwaysCollapsed" -> AppBarLayout.LayoutParams.SCROLL_FLAG_ENTER_ALWAYS_COLLAPSED
+                            "snap" -> AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP
+                            "snapMargins" -> AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP_MARGINS
+                            else -> 0
+                        }
+                    }
+                    alp.scrollFlags = flags
+                }
+            }
+            is CollapsingToolbarLayout -> CollapsingToolbarLayout.LayoutParams(w, h).also { ctlp ->
+                when (attrs.optString("layout_collapseMode", "").trim()) {
+                    "pin" -> ctlp.collapseMode = CollapsingToolbarLayout.LayoutParams.COLLAPSE_MODE_PIN
+                    "parallax" -> ctlp.collapseMode = CollapsingToolbarLayout.LayoutParams.COLLAPSE_MODE_PARALLAX
+                }
+                attrs.optString("layout_collapseParallaxMultiplier", "").toFloatOrNull()?.let {
+                    ctlp.parallaxMultiplier = it
+                }
+            }
+            is DrawerLayout -> DrawerLayout.LayoutParams(w, h).also { dlp ->
+                attrs.optString("layout_gravity", "").takeIf { it.isNotBlank() }?.let {
+                    dlp.gravity = parseGravity(it)
                 }
             }
             is FrameLayout -> FrameLayout.LayoutParams(w, h).also { flp ->
