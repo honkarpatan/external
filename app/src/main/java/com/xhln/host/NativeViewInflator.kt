@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
@@ -19,6 +20,8 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.RelativeLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -41,15 +44,27 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.CollapsingToolbarLayout
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomappbar.BottomAppBar
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.divider.MaterialDivider
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.navigation.NavigationView
+import com.google.android.material.progressindicator.BaseProgressIndicator
+import com.google.android.material.progressindicator.CircularProgressIndicator
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.slider.Slider
 import com.google.android.material.tabs.TabLayout
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
+import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import com.google.android.material.textview.MaterialTextView
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -261,26 +276,39 @@ class NativeViewInflator(
             "BottomNavigationView" -> BottomNavigationView(context)
             "TabLayout" -> TabLayout(context)
             "MaterialToolbar" -> MaterialToolbar(context)
+            "BottomAppBar" -> BottomAppBar(context)
             "Toolbar" -> Toolbar(context)
             "FloatingActionButton" -> FloatingActionButton(context)
             "ExtendedFloatingActionButton" -> ExtendedFloatingActionButton(context)
             "RelativeLayout" -> RelativeLayout(context)
             "GridLayout" -> GridLayout(context)
+            "RadioGroup" -> RadioGroup(context)
             "ScrollView" -> ScrollView(context)
             "HorizontalScrollView" -> HorizontalScrollView(context)
             "NestedScrollView" -> NestedScrollView(context)
             "MaterialCardView" -> MaterialCardView(context)
             "CardView" -> CardView(context)
             "TextInputLayout" -> TextInputLayout(context)
+            "ChipGroup" -> ChipGroup(context)
             "Chip" -> Chip(context)
+            "MaterialDivider" -> MaterialDivider(context)
+            "Slider" -> Slider(context)
+            "LinearProgressIndicator" -> LinearProgressIndicator(context)
+            "CircularProgressIndicator" -> CircularProgressIndicator(context)
             "RecyclerView" -> RecyclerView(context)
-            "TextView", "AppCompatTextView", "MaterialTextView" -> TextView(context)
+            "MaterialTextView" -> MaterialTextView(context)
+            "TextView", "AppCompatTextView" -> TextView(context)
             "MaterialButton" -> MaterialButton(context)
             "Button", "AppCompatButton" -> Button(context)
-            "EditText", "AppCompatEditText", "TextInputEditText" -> EditText(context)
+            "TextInputEditText" -> TextInputEditText(context)
+            "MaterialAutoCompleteTextView" -> MaterialAutoCompleteTextView(context)
+            "EditText", "AppCompatEditText" -> EditText(context)
             "ImageView", "AppCompatImageView", "ImageButton" -> ImageView(context)
-            "CheckBox", "AppCompatCheckBox", "MaterialCheckBox" -> CheckBox(context)
-            "Switch", "SwitchCompat", "MaterialSwitch" -> Switch(context)
+            "MaterialCheckBox" -> MaterialCheckBox(context)
+            "CheckBox", "AppCompatCheckBox" -> CheckBox(context)
+            "RadioButton", "AppCompatRadioButton" -> RadioButton(context)
+            "MaterialSwitch" -> MaterialSwitch(context)
+            "Switch", "SwitchCompat" -> Switch(context)
             "ProgressBar" -> {
                 val styleAttr = attrs.optString("style", "")
                 if (styleAttr.contains("Horizontal", ignoreCase = true)) {
@@ -322,10 +350,14 @@ class NativeViewInflator(
             else -> View.VISIBLE
         }
 
-        // Background (drawable descriptor OR hex color)
-        val bg = attrs.optString("background", "")
+        // Background (drawable descriptor, hex color, or explicit @null to clear EditText underline)
+        val bg = attrs.optString("background", "").trim()
         if (bg.isNotBlank()) {
-            drawableFactory.resolve(bg, drawablesMap, density)?.let { view.background = it }
+            if (bg == "@null" || bg.equals("null", ignoreCase = true) || bg.equals("none", ignoreCase = true)) {
+                if (view !is CardView) view.background = null
+            } else if (view !is CardView) {
+                drawableFactory.resolve(bg, drawablesMap, density)?.let { view.background = it }
+            }
         }
 
         val bgTint = attrs.optString("backgroundTint", "")
@@ -335,19 +367,24 @@ class NativeViewInflator(
             }
         }
 
-        // Padding (supports shorthand, Horizontal/Vertical, Start/End/Left/Right/Top/Bottom)
-        val pAll = parseOptionalPx(attrs, "padding", density, fontScale) ?: 0
-        val pH = parseOptionalPx(attrs, "paddingHorizontal", density, fontScale)
-        val pV = parseOptionalPx(attrs, "paddingVertical", density, fontScale)
-        val pStart = parseOptionalPx(attrs, "paddingStart", density, fontScale)
-            ?: parseOptionalPx(attrs, "paddingLeft", density, fontScale)
-            ?: pH ?: pAll
-        val pEnd = parseOptionalPx(attrs, "paddingEnd", density, fontScale)
-            ?: parseOptionalPx(attrs, "paddingRight", density, fontScale)
-            ?: pH ?: pAll
-        val pTop = parseOptionalPx(attrs, "paddingTop", density, fontScale) ?: pV ?: pAll
-        val pBottom = parseOptionalPx(attrs, "paddingBottom", density, fontScale) ?: pV ?: pAll
-        view.setPaddingRelative(pStart, pTop, pEnd, pBottom)
+        // Only override padding when explicitly specified in XML so Material widgets keep native default padding!
+        val hasAnyPadding = attrs.has("padding") || attrs.has("paddingHorizontal") || attrs.has("paddingVertical") ||
+            attrs.has("paddingStart") || attrs.has("paddingEnd") || attrs.has("paddingLeft") ||
+            attrs.has("paddingRight") || attrs.has("paddingTop") || attrs.has("paddingBottom")
+        if (hasAnyPadding && view !is CardView) {
+            val pAll = parseOptionalPx(attrs, "padding", density, fontScale) ?: 0
+            val pH = parseOptionalPx(attrs, "paddingHorizontal", density, fontScale)
+            val pV = parseOptionalPx(attrs, "paddingVertical", density, fontScale)
+            val pStart = parseOptionalPx(attrs, "paddingStart", density, fontScale)
+                ?: parseOptionalPx(attrs, "paddingLeft", density, fontScale)
+                ?: pH ?: pAll
+            val pEnd = parseOptionalPx(attrs, "paddingEnd", density, fontScale)
+                ?: parseOptionalPx(attrs, "paddingRight", density, fontScale)
+                ?: pH ?: pAll
+            val pTop = parseOptionalPx(attrs, "paddingTop", density, fontScale) ?: pV ?: pAll
+            val pBottom = parseOptionalPx(attrs, "paddingBottom", density, fontScale) ?: pV ?: pAll
+            view.setPaddingRelative(pStart, pTop, pEnd, pBottom)
+        }
 
         // Min dimensions
         parseOptionalPx(attrs, "minWidth", density, fontScale)?.let { view.minimumWidth = it }
@@ -402,19 +439,168 @@ class NativeViewInflator(
         if (view is CardView) {
             parseOptionalPx(attrs, "cardCornerRadius", density, fontScale)?.let { view.radius = it.toFloat() }
             parseOptionalPx(attrs, "cardElevation", density, fontScale)?.let { view.cardElevation = it.toFloat() }
+            parseOptionalPx(attrs, "cardMaxElevation", density, fontScale)?.let { view.maxCardElevation = it.toFloat() }
+            if (attrs.has("cardUseCompatPadding")) {
+                view.useCompatPadding = attrs.optString("cardUseCompatPadding") == "true"
+            }
+            if (attrs.has("cardPreventCornerOverlap")) {
+                view.preventCornerOverlap = attrs.optString("cardPreventCornerOverlap") != "false"
+            }
             attrs.optString("cardBackgroundColor", "").takeIf { it.isNotBlank() }?.let {
                 DrawableFactory.parseColorSafe(it)?.let { color -> view.setCardBackgroundColor(color) }
+            }
+            val cpAll = parseOptionalPx(attrs, "contentPadding", density, fontScale)
+            val cpL = parseOptionalPx(attrs, "contentPaddingLeft", density, fontScale)
+                ?: parseOptionalPx(attrs, "contentPaddingStart", density, fontScale)
+                ?: cpAll
+            val cpT = parseOptionalPx(attrs, "contentPaddingTop", density, fontScale) ?: cpAll
+            val cpR = parseOptionalPx(attrs, "contentPaddingRight", density, fontScale)
+                ?: parseOptionalPx(attrs, "contentPaddingEnd", density, fontScale)
+                ?: cpAll
+            val cpB = parseOptionalPx(attrs, "contentPaddingBottom", density, fontScale) ?: cpAll
+            if (cpL != null || cpT != null || cpR != null || cpB != null) {
+                view.setContentPadding(cpL ?: 0, cpT ?: 0, cpR ?: 0, cpB ?: 0)
             }
             if (view is MaterialCardView) {
                 parseOptionalPx(attrs, "strokeWidth", density, fontScale)?.let { view.strokeWidth = it }
                 attrs.optString("strokeColor", "").takeIf { it.isNotBlank() }?.let {
                     DrawableFactory.parseColorSafe(it)?.let { color -> view.strokeColor = color }
                 }
+                attrs.optString("rippleColor", "").takeIf { it.isNotBlank() }?.let {
+                    DrawableFactory.parseColorSafe(it)?.let { color -> view.rippleColor = ColorStateList.valueOf(color) }
+                }
+                attrs.optString("cardForegroundColor", "").takeIf { it.isNotBlank() }?.let {
+                    DrawableFactory.parseColorSafe(it)?.let { color -> view.setCardForegroundColor(ColorStateList.valueOf(color)) }
+                }
+            }
+        }
+
+        if (view is TextInputLayout) {
+            val styleAttr = attrs.optString("style", "").lowercase()
+            val modeRaw = attrs.optString("boxBackgroundMode", "").trim().lowercase()
+            view.boxBackgroundMode = when {
+                modeRaw == "outline" -> TextInputLayout.BOX_BACKGROUND_OUTLINE
+                modeRaw == "filled" -> TextInputLayout.BOX_BACKGROUND_FILLED
+                modeRaw == "none" -> TextInputLayout.BOX_BACKGROUND_NONE
+                styleAttr.contains("outlined") -> TextInputLayout.BOX_BACKGROUND_OUTLINE
+                styleAttr.contains("filled") -> TextInputLayout.BOX_BACKGROUND_FILLED
+                else -> TextInputLayout.BOX_BACKGROUND_FILLED
+            }
+            if (attrs.has("hintEnabled")) {
+                view.isHintEnabled = attrs.optString("hintEnabled") != "false"
+            }
+            attrs.optString("hint", "").takeIf { it.isNotBlank() }?.let {
+                view.hint = unescapeXmlText(it)
+            }
+            attrs.optString("hintTextColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c ->
+                    view.defaultHintTextColor = ColorStateList.valueOf(c)
+                    view.hintTextColor = ColorStateList.valueOf(c)
+                }
+            }
+            attrs.optString("boxBackgroundColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.boxBackgroundColor = c }
+            }
+            attrs.optString("boxStrokeColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.boxStrokeColor = c }
+            }
+            parseOptionalPx(attrs, "boxStrokeWidth", density, fontScale)?.let { view.boxStrokeWidth = it }
+            parseOptionalPx(attrs, "boxStrokeWidthFocused", density, fontScale)?.let { view.boxStrokeWidthFocused = it }
+            attrs.optString("boxStrokeErrorColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setBoxStrokeErrorColor(ColorStateList.valueOf(c)) }
+            }
+            val crTL = parseOptionalPx(attrs, "boxCornerRadiusTopStart", density, fontScale)?.toFloat()
+            val crTR = parseOptionalPx(attrs, "boxCornerRadiusTopEnd", density, fontScale)?.toFloat()
+            val crBS = parseOptionalPx(attrs, "boxCornerRadiusBottomStart", density, fontScale)?.toFloat()
+            val crBE = parseOptionalPx(attrs, "boxCornerRadiusBottomEnd", density, fontScale)?.toFloat()
+            if (crTL != null || crTR != null || crBS != null || crBE != null) {
+                view.setBoxCornerRadii(
+                    crTL ?: view.boxCornerRadiusTopStart,
+                    crTR ?: view.boxCornerRadiusTopEnd,
+                    crBS ?: view.boxCornerRadiusBottomStart,
+                    crBE ?: view.boxCornerRadiusBottomEnd
+                )
+            }
+            attrs.optString("helperText", "").takeIf { it.isNotBlank() }?.let {
+                view.isHelperTextEnabled = true
+                view.helperText = unescapeXmlText(it)
+            }
+            attrs.optString("helperTextTextColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setHelperTextColor(ColorStateList.valueOf(c)) }
+            }
+            attrs.optString("error", "").takeIf { it.isNotBlank() }?.let {
+                view.isErrorEnabled = true
+                view.error = unescapeXmlText(it)
+            }
+            attrs.optString("errorTextColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setErrorTextColor(ColorStateList.valueOf(c)) }
+            }
+            attrs.optString("placeholderText", "").takeIf { it.isNotBlank() }?.let {
+                view.placeholderText = unescapeXmlText(it)
+            }
+            attrs.optString("placeholderTextColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setPlaceholderTextColor(ColorStateList.valueOf(c)) }
+            }
+            attrs.optString("prefixText", "").takeIf { it.isNotBlank() }?.let { view.prefixText = unescapeXmlText(it) }
+            attrs.optString("suffixText", "").takeIf { it.isNotBlank() }?.let { view.suffixText = unescapeXmlText(it) }
+            attrs.optString("prefixTextColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setPrefixTextColor(ColorStateList.valueOf(c)) }
+            }
+            attrs.optString("suffixTextColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setSuffixTextColor(ColorStateList.valueOf(c)) }
+            }
+            if (attrs.has("counterEnabled")) {
+                view.isCounterEnabled = attrs.optString("counterEnabled") == "true"
+            }
+            attrs.optString("counterMaxLength", "").toIntOrNull()?.let { view.counterMaxLength = it }
+            attrs.optString("counterTextColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setCounterTextColor(ColorStateList.valueOf(c)) }
+            }
+            attrs.optString("startIconDrawable", "").takeIf { it.isNotBlank() }?.let {
+                drawableFactory.resolve(it, drawablesMap, density)?.let { d -> view.startIconDrawable = d }
+            }
+            attrs.optString("startIconTint", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setStartIconTintList(ColorStateList.valueOf(c)) }
+            }
+            when (attrs.optString("endIconMode", "").trim().lowercase()) {
+                "password_toggle" -> view.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
+                "clear_text" -> view.endIconMode = TextInputLayout.END_ICON_CLEAR_TEXT
+                "dropdown_menu" -> view.endIconMode = TextInputLayout.END_ICON_DROPDOWN_MENU
+                "custom" -> view.endIconMode = TextInputLayout.END_ICON_CUSTOM
+                "none" -> view.endIconMode = TextInputLayout.END_ICON_NONE
+            }
+            attrs.optString("endIconDrawable", "").takeIf { it.isNotBlank() }?.let {
+                drawableFactory.resolve(it, drawablesMap, density)?.let { d -> view.endIconDrawable = d }
+            }
+            attrs.optString("endIconTint", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setEndIconTintList(ColorStateList.valueOf(c)) }
+            }
+        }
+
+        if (view is MaterialDivider) {
+            attrs.optString("dividerColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.dividerColor = c }
+            }
+            parseOptionalPx(attrs, "dividerThickness", density, fontScale)?.let { view.dividerThickness = it }
+            parseOptionalPx(attrs, "dividerInsetStart", density, fontScale)?.let { view.dividerInsetStart = it }
+            parseOptionalPx(attrs, "dividerInsetEnd", density, fontScale)?.let { view.dividerInsetEnd = it }
+        }
+
+        if (view is Slider) {
+            val from = attrs.optString("valueFrom", "").toFloatOrNull() ?: 0f
+            val to = attrs.optString("valueTo", "").toFloatOrNull() ?: 100f
+            if (to > from) {
+                view.valueFrom = from
+                view.valueTo = to
+            }
+            attrs.optString("stepSize", "").toFloatOrNull()?.let { if (it >= 0f) view.stepSize = it }
+            attrs.optString("value", "").toFloatOrNull()?.let {
+                view.value = it.coerceIn(view.valueFrom, view.valueTo)
             }
         }
 
         if (view is CollapsingToolbarLayout) {
-            attrs.optString("title", "").takeIf { it.isNotBlank() }?.let { view.title = it }
+            attrs.optString("title", "").takeIf { it.isNotBlank() }?.let { view.title = unescapeXmlText(it) }
             attrs.optString("contentScrim", "").takeIf { it.isNotBlank() }?.let {
                 drawableFactory.resolve(it, drawablesMap, density)?.let { d -> view.setContentScrim(d) }
             }
@@ -424,8 +610,8 @@ class NativeViewInflator(
         }
 
         if (view is Toolbar) {
-            attrs.optString("title", "").takeIf { it.isNotBlank() }?.let { view.title = it }
-            attrs.optString("subtitle", "").takeIf { it.isNotBlank() }?.let { view.subtitle = it }
+            attrs.optString("title", "").takeIf { it.isNotBlank() }?.let { view.title = unescapeXmlText(it) }
+            attrs.optString("subtitle", "").takeIf { it.isNotBlank() }?.let { view.subtitle = unescapeXmlText(it) }
             attrs.optString("titleTextColor", "").takeIf { it.isNotBlank() }?.let {
                 DrawableFactory.parseColorSafe(it)?.let { c -> view.setTitleTextColor(c) }
             }
@@ -461,8 +647,8 @@ class NativeViewInflator(
             if (attrs.has("includeFontPadding")) {
                 view.includeFontPadding = attrs.optString("includeFontPadding") != "false"
             }
-            if (attrs.has("text")) view.text = attrs.optString("text", "")
-            if (attrs.has("hint")) view.hint = attrs.optString("hint", "")
+            if (attrs.has("text")) view.text = unescapeXmlText(attrs.optString("text", ""))
+            if (attrs.has("hint")) view.hint = unescapeXmlText(attrs.optString("hint", ""))
 
             val textColor = attrs.optString("textColor", "")
             if (textColor.isNotBlank()) {
@@ -481,20 +667,22 @@ class NativeViewInflator(
 
             val styleStr = attrs.optString("textStyle", "")
             val familyStr = attrs.optString("fontFamily", "").ifBlank { attrs.optString("typeface", "") }
-            val tfStyle = when {
-                styleStr.contains("bold") && styleStr.contains("italic") -> Typeface.BOLD_ITALIC
-                styleStr.contains("bold") -> Typeface.BOLD
-                styleStr.contains("italic") -> Typeface.ITALIC
-                else -> Typeface.NORMAL
+            if (styleStr.isNotBlank() || familyStr.isNotBlank()) {
+                val tfStyle = when {
+                    styleStr.contains("bold") && styleStr.contains("italic") -> Typeface.BOLD_ITALIC
+                    styleStr.contains("bold") -> Typeface.BOLD
+                    styleStr.contains("italic") -> Typeface.ITALIC
+                    else -> Typeface.NORMAL
+                }
+                val baseTf = when (familyStr.lowercase()) {
+                    "monospace", "mono" -> Typeface.MONOSPACE
+                    "serif" -> Typeface.SERIF
+                    "sans-serif-medium" -> Typeface.create("sans-serif-medium", tfStyle)
+                    "sans-serif-light" -> Typeface.create("sans-serif-light", tfStyle)
+                    else -> Typeface.SANS_SERIF
+                }
+                view.setTypeface(baseTf, tfStyle)
             }
-            val baseTf = when (familyStr.lowercase()) {
-                "monospace", "mono" -> Typeface.MONOSPACE
-                "serif" -> Typeface.SERIF
-                "sans-serif-medium" -> Typeface.create("sans-serif-medium", tfStyle)
-                "sans-serif-light" -> Typeface.create("sans-serif-light", tfStyle)
-                else -> Typeface.SANS_SERIF
-            }
-            view.setTypeface(baseTf, tfStyle)
 
             val gravity = attrs.optString("gravity", "")
             if (gravity.isNotBlank()) view.gravity = parseGravity(gravity)
@@ -538,13 +726,34 @@ class NativeViewInflator(
 
             if (view is MaterialButton) {
                 parseOptionalPx(attrs, "cornerRadius", density, fontScale)?.let { view.cornerRadius = it }
-            }
-            if (view is CheckBox || view is Switch) {
-                if (attrs.has("checked")) {
-                    val checked = attrs.optString("checked") == "true"
-                    if (view is CheckBox) view.isChecked = checked
-                    if (view is Switch) view.isChecked = checked
+                parseOptionalPx(attrs, "strokeWidth", density, fontScale)?.let { view.strokeWidth = it }
+                attrs.optString("strokeColor", "").takeIf { it.isNotBlank() }?.let {
+                    DrawableFactory.parseColorSafe(it)?.let { c -> view.strokeColor = ColorStateList.valueOf(c) }
                 }
+                attrs.optString("rippleColor", "").takeIf { it.isNotBlank() }?.let {
+                    DrawableFactory.parseColorSafe(it)?.let { c -> view.rippleColor = ColorStateList.valueOf(c) }
+                }
+                attrs.optString("icon", "").takeIf { it.isNotBlank() }?.let {
+                    drawableFactory.resolve(it, drawablesMap, density)?.let { d -> view.icon = d }
+                }
+                attrs.optString("iconTint", "").takeIf { it.isNotBlank() }?.let {
+                    DrawableFactory.parseColorSafe(it)?.let { c -> view.iconTint = ColorStateList.valueOf(c) }
+                }
+            }
+            if (view is Chip) {
+                attrs.optString("chipBackgroundColor", "").takeIf { it.isNotBlank() }?.let {
+                    DrawableFactory.parseColorSafe(it)?.let { c -> view.chipBackgroundColor = ColorStateList.valueOf(c) }
+                }
+                attrs.optString("chipStrokeColor", "").takeIf { it.isNotBlank() }?.let {
+                    DrawableFactory.parseColorSafe(it)?.let { c -> view.chipStrokeColor = ColorStateList.valueOf(c) }
+                }
+                parseOptionalPx(attrs, "chipStrokeWidth", density, fontScale)?.let { view.chipStrokeWidth = it.toFloat() }
+                parseOptionalPx(attrs, "chipCornerRadius", density, fontScale)?.let { view.chipCornerRadius = it.toFloat() }
+                if (attrs.has("closeIconVisible")) view.isCloseIconVisible = attrs.optString("closeIconVisible") == "true"
+                if (attrs.has("checkable")) view.isCheckable = attrs.optString("checkable") == "true"
+            }
+            if (view is CompoundButton && attrs.has("checked")) {
+                view.isChecked = attrs.optString("checked") == "true"
             }
             // Note: maxWidth on TextView
             parseOptionalPx(attrs, "maxWidth", density, fontScale)?.let { view.maxWidth = it }
@@ -583,11 +792,41 @@ class NativeViewInflator(
         if (view is ProgressBar) {
             attrs.optString("max", "").toIntOrNull()?.let { view.max = it }
             attrs.optString("progress", "").toIntOrNull()?.let { view.progress = it }
+            if (attrs.has("indeterminate")) {
+                view.isIndeterminate = attrs.optString("indeterminate") == "true"
+            }
             val pTint = attrs.optString("progressTint", "")
             if (pTint.isNotBlank()) {
                 DrawableFactory.parseColorSafe(pTint)?.let {
                     view.progressTintList = ColorStateList.valueOf(it)
                 }
+            }
+            if (view is BaseProgressIndicator<*>) {
+                attrs.optString("indicatorColor", "").takeIf { it.isNotBlank() }?.let {
+                    DrawableFactory.parseColorSafe(it)?.let { c -> view.setIndicatorColor(c) }
+                }
+                attrs.optString("trackColor", "").takeIf { it.isNotBlank() }?.let {
+                    DrawableFactory.parseColorSafe(it)?.let { c -> view.trackColor = c }
+                }
+                parseOptionalPx(attrs, "trackThickness", density, fontScale)?.let { view.trackThickness = it }
+            }
+        }
+    }
+
+    private fun unescapeXmlText(raw: String): String {
+        if (!raw.contains('\\')) return raw
+        return Regex("\\\\([ntr'\"\\\\]|u([0-9a-fA-F]{4}))").replace(raw) { m ->
+            val token = m.groupValues[1]
+            when {
+                token == "n" -> "\n"
+                token == "t" -> "\t"
+                token == "r" -> "\r"
+                token == "'" -> "'"
+                token == "\"" -> "\""
+                token == "\\" -> "\\"
+                token.startsWith("u") && m.groupValues[2].length == 4 ->
+                    m.groupValues[2].toInt(16).toChar().toString()
+                else -> m.value
             }
         }
     }
