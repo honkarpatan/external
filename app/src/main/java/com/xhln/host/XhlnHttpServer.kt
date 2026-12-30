@@ -263,22 +263,40 @@ class XhlnHttpServer(
         if (root is ScrollView || root is NestedScrollView || root is CoordinatorLayout) return root
         if (root is DrawerLayout && root.childCount > 0) {
             val content = root.getChildAt(0)
-            if (content is ScrollView || content is NestedScrollView || content is CoordinatorLayout) return content
+            findScrollableHost(content)?.let { return it }
+        }
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                val c = root.getChildAt(i)
+                if (c.visibility == View.GONE) continue
+                findScrollableHost(c)?.let { return it }
+            }
         }
         return null
     }
 
     private fun computeFullContentHeight(host: View?, widthPx: Int, minHeightPx: Int, maxScrollPx: Int): Int {
         if (host == null) return minHeightPx
-        val wSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY)
         val unspecH = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
 
         if (host is ScrollView || host is NestedScrollView) {
             val vg = host as ViewGroup
             if (vg.childCount == 0) return minHeightPx
             val child = vg.getChildAt(0)
-            child.measure(wSpec, unspecH)
-            return (child.measuredHeight + host.paddingTop + host.paddingBottom).coerceIn(minHeightPx, maxScrollPx)
+            val cw = host.measuredWidth.takeIf { it > 0 } ?: widthPx
+            val childWSpec = View.MeasureSpec.makeMeasureSpec(
+                (cw - host.paddingLeft - host.paddingRight).coerceAtLeast(1),
+                View.MeasureSpec.EXACTLY
+            )
+            child.measure(childWSpec, unspecH)
+            val fullInner = child.measuredHeight + host.paddingTop + host.paddingBottom
+            val visibleH = host.measuredHeight.takeIf { it > 0 } ?: minHeightPx
+            val overflow = (fullInner - visibleH).coerceAtLeast(0)
+            return if (host.parent == null) {
+                fullInner.coerceIn(minHeightPx, maxScrollPx)
+            } else {
+                (minHeightPx + overflow).coerceIn(minHeightPx, maxScrollPx)
+            }
         }
 
         if (host is CoordinatorLayout) {
@@ -290,10 +308,17 @@ class XhlnHttpServer(
                 if (c is AppBarLayout) {
                     appBarH = maxOf(appBarH, c.measuredHeight)
                 } else if (c is NestedScrollView || c is ScrollView) {
+                    val clp = c.layoutParams as? CoordinatorLayout.LayoutParams
+                    if (clp?.behavior is com.google.android.material.bottomsheet.BottomSheetBehavior<*>) continue
                     val vg = c as ViewGroup
                     if (vg.childCount > 0) {
                         val inner = vg.getChildAt(0)
-                        inner.measure(wSpec, unspecH)
+                        val cw = c.measuredWidth.takeIf { it > 0 } ?: widthPx
+                        val innerWSpec = View.MeasureSpec.makeMeasureSpec(
+                            (cw - c.paddingLeft - c.paddingRight).coerceAtLeast(1),
+                            View.MeasureSpec.EXACTLY
+                        )
+                        inner.measure(innerWSpec, unspecH)
                         scrollContentH = maxOf(scrollContentH, inner.measuredHeight + c.paddingTop + c.paddingBottom)
                     }
                 }

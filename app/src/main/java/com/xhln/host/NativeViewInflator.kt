@@ -46,7 +46,9 @@ import com.google.android.material.appbar.CollapsingToolbarLayout
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomappbar.BottomAppBar
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.chip.Chip
@@ -54,6 +56,7 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.divider.MaterialDivider
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.navigation.NavigationView
 import com.google.android.material.progressindicator.BaseProgressIndicator
@@ -136,8 +139,42 @@ class NativeViewInflator(
             // Assign parent-specific LayoutParams
             view.layoutParams = buildLayoutParams(parent, attrs, constraints, relativeRules, idMap, density, fontScale)
 
-            // Inflate children recursively
-            if (view is ViewGroup) {
+            // Inflate children recursively (TabLayout only accepts TabItem via newTab()/addTab(), never raw Views)
+            if (view is TabLayout) {
+                val children = node.optJSONArray("children")
+                if (children != null) {
+                    for (i in 0 until children.length()) {
+                        val childJson = children.optJSONObject(i) ?: continue
+                        val childShortType = childJson.optString("type", "").substringAfterLast('.')
+                        if (childShortType == "TabItem") {
+                            val cAttrs = childJson.optJSONObject("attributes") ?: JSONObject()
+                            val tab = view.newTab()
+                            cAttrs.optString("text", "").takeIf { it.isNotBlank() }?.let {
+                                tab.text = unescapeXmlText(it)
+                            }
+                            cAttrs.optString("icon", "").takeIf { it.isNotBlank() }?.let {
+                                drawableFactory.resolve(it, drawablesMap, density)?.let { d -> tab.icon = d }
+                            }
+                            cAttrs.optString("contentDescription", "").takeIf { it.isNotBlank() }?.let {
+                                tab.contentDescription = unescapeXmlText(it)
+                            }
+                            val cAndroidId = childJson.optString("androidId", "").takeIf { it.isNotBlank() && it != "null" }
+                            val cNodeId = childJson.optString("nodeId", "")
+                            if (cAndroidId != null) {
+                                idMap[cAndroidId]?.let { tab.view.id = it }
+                            }
+                            nodeMetaMap[tab.view] = NodeMeta(cNodeId, cAndroidId, childJson.optString("type", "TabItem"))
+                            view.addTab(tab)
+                        } else {
+                            diagnostics.add(JSONObject().apply {
+                                put("level", "warning")
+                                put("tag", "NativeViewInflator")
+                                put("message", "Skipped non-TabItem child '$childShortType' inside TabLayout")
+                            })
+                        }
+                    }
+                }
+            } else if (view is ViewGroup) {
                 val children = node.optJSONArray("children")
                 if (children != null) {
                     for (i in 0 until children.length()) {
@@ -298,11 +335,13 @@ class NativeViewInflator(
             "RecyclerView" -> RecyclerView(context)
             "MaterialTextView" -> MaterialTextView(context)
             "TextView", "AppCompatTextView" -> TextView(context)
+            "MaterialButtonToggleGroup" -> MaterialButtonToggleGroup(context)
             "MaterialButton" -> MaterialButton(context)
             "Button", "AppCompatButton" -> Button(context)
             "TextInputEditText" -> TextInputEditText(context)
             "MaterialAutoCompleteTextView" -> MaterialAutoCompleteTextView(context)
             "EditText", "AppCompatEditText" -> EditText(context)
+            "ShapeableImageView" -> ShapeableImageView(context)
             "ImageView", "AppCompatImageView", "ImageButton" -> ImageView(context)
             "MaterialCheckBox" -> MaterialCheckBox(context)
             "CheckBox", "AppCompatCheckBox" -> CheckBox(context)
@@ -620,6 +659,59 @@ class NativeViewInflator(
             }
         }
 
+        if (view is TabLayout) {
+            when (attrs.optString("tabMode", "").trim().lowercase()) {
+                "scrollable" -> view.tabMode = TabLayout.MODE_SCROLLABLE
+                "auto" -> view.tabMode = TabLayout.MODE_AUTO
+                "fixed" -> view.tabMode = TabLayout.MODE_FIXED
+            }
+            when (attrs.optString("tabGravity", "").trim().lowercase()) {
+                "center" -> view.tabGravity = TabLayout.GRAVITY_CENTER
+                "start" -> view.tabGravity = TabLayout.GRAVITY_START
+                "fill" -> view.tabGravity = TabLayout.GRAVITY_FILL
+            }
+            if (attrs.has("tabInlineLabel")) {
+                view.isInlineLabel = attrs.optString("tabInlineLabel") == "true"
+            }
+            attrs.optString("tabIndicatorColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.setSelectedTabIndicatorColor(c) }
+            }
+            parseOptionalPx(attrs, "tabIndicatorHeight", density, fontScale)?.let {
+                view.setSelectedTabIndicatorHeight(it)
+            }
+            val normalColor = attrs.optString("tabTextColor", "").takeIf { it.isNotBlank() }
+                ?.let { DrawableFactory.parseColorSafe(it) }
+            val selectedColor = attrs.optString("tabSelectedTextColor", "").takeIf { it.isNotBlank() }
+                ?.let { DrawableFactory.parseColorSafe(it) }
+            if (normalColor != null || selectedColor != null) {
+                view.setTabTextColors(normalColor ?: Color.GRAY, selectedColor ?: normalColor ?: Color.WHITE)
+            }
+        }
+
+        if (view is MaterialButtonToggleGroup) {
+            if (attrs.has("singleSelection")) {
+                view.isSingleSelection = attrs.optString("singleSelection") == "true"
+            }
+            if (attrs.has("selectionRequired")) {
+                view.isSelectionRequired = attrs.optString("selectionRequired") == "true"
+            }
+        }
+
+        if (view is BottomNavigationView) {
+            attrs.optString("itemIconTint", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.itemIconTintList = ColorStateList.valueOf(c) }
+            }
+            attrs.optString("itemTextColor", "").takeIf { it.isNotBlank() }?.let {
+                DrawableFactory.parseColorSafe(it)?.let { c -> view.itemTextColor = ColorStateList.valueOf(c) }
+            }
+            when (attrs.optString("labelVisibilityMode", "").trim().lowercase()) {
+                "labeled" -> view.labelVisibilityMode = BottomNavigationView.LABEL_VISIBILITY_LABELED
+                "selected" -> view.labelVisibilityMode = BottomNavigationView.LABEL_VISIBILITY_SELECTED
+                "unlabeled" -> view.labelVisibilityMode = BottomNavigationView.LABEL_VISIBILITY_UNLABELED
+                "auto" -> view.labelVisibilityMode = BottomNavigationView.LABEL_VISIBILITY_AUTO
+            }
+        }
+
         if (view is FloatingActionButton) {
             view.useCompatPadding = attrs.optString("useCompatPadding") == "true"
             val fabSize = attrs.optString("fabSize", "").lowercase()
@@ -886,6 +978,14 @@ class NativeViewInflator(
                 val behaviorRaw = attrs.optString("layout_behavior", "").lowercase()
                 if (behaviorRaw.contains("appbar_scrolling_view_behavior") || behaviorRaw.contains("scrollingviewbehavior")) {
                     clp.behavior = AppBarLayout.ScrollingViewBehavior()
+                } else if (behaviorRaw.contains("bottomsheetbehavior")) {
+                    val bs = BottomSheetBehavior<View>()
+                    parseOptionalPx(attrs, "behavior_peekHeight", density, fontScale)?.let { bs.peekHeight = it }
+                    if (attrs.has("behavior_hideable")) {
+                        bs.isHideable = attrs.optString("behavior_hideable") == "true"
+                    }
+                    bs.state = BottomSheetBehavior.STATE_COLLAPSED
+                    clp.behavior = bs
                 }
             }
             is CollapsingToolbarLayout -> CollapsingToolbarLayout.LayoutParams(w, h).also { ctlp ->
